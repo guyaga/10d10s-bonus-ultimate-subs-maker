@@ -26,9 +26,10 @@ does best:
 
 ```
 Install the ultimate-subs-maker skill from https://github.com/guyaga/10d10s-bonus-ultimate-subs-maker by cloning it to
-~/.claude/skills/ultimate-subs-maker, then run python ~/.claude/skills/ultimate-subs-maker/scripts/setup.py (it installs
-faster-whisper and google-genai and downloads the Hebrew Whisper model, about 3 GB) and show me its report: ffmpeg,
-GPU, and whether I have GEMINI_API_KEY.
+~/.claude/skills/ultimate-subs-maker, then run python ~/.claude/skills/ultimate-subs-maker/scripts/setup.py. It installs
+the packages, ffmpeg, the Hebrew Whisper model (about 3 GB) and the GPU libraries it needs. Fix anything it marks [!!]:
+if GEMINI_API_KEY is missing, ask me for it and save it as GEMINI_API_KEY=... in ~/.ultimate-subs-maker/.env. When it
+says READY, run python ~/.claude/skills/ultimate-subs-maker/scripts/subs.py selftest and show me the subtitles it made.
 ```
 
 Then just ask: *"Make Hebrew subtitles for D:\Videos\lesson.mp4"*.
@@ -36,7 +37,9 @@ Then just ask: *"Make Hebrew subtitles for D:\Videos\lesson.mp4"*.
 Keys (env var, or a `.env` in the project folder or in `~/.ultimate-subs-maker`):
 - `GEMINI_API_KEY`: from [Google AI Studio](https://aistudio.google.com/apikey). Used for proofreading only
 
-Tools: ffmpeg, Python 3.10+, git. An NVIDIA GPU is recommended. It also runs on CPU and Mac, just slower.
+Tools: Python 3.10+ and git. setup.py installs ffmpeg itself (winget on Windows, Homebrew on Mac). With an NVIDIA GPU a
+13-minute video transcribes in about 2 minutes, and setup.py installs the CUDA libraries if they're missing (no CUDA
+toolkit needed). Without one it runs on the CPU in about the length of the video. Works on Mac too.
 
 ## The model
 
@@ -53,7 +56,8 @@ Gemini Flash, a few cents.
 
 | Script | What it does |
 |---|---|
-| `scripts/setup.py` | one-time install, model download, and a report |
+| `scripts/setup.py` | one-time install: packages, ffmpeg, the model, CUDA libraries; ends with READY or what to fix |
+| `scripts/subs.py selftest` | the whole chain on a bundled 15 s Hebrew sample, prints PASS and the subtitles |
 | `scripts/subs.py transcribe` | Whisper with word timestamps → `_subs/<video>/segments.json` |
 | `scripts/subs.py proofread` | Gemini watches a light proxy of the video and fixes the words → `review.md` |
 | `scripts/subs.py build` | aligns the words to the timings and splits cues → `.srt` + `.ass` |

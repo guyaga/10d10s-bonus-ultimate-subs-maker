@@ -27,6 +27,54 @@ def load_env():
                     os.environ.setdefault(k.strip(), val.strip().strip('"\''))
 
 
+def ffmpeg_bin():
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    if os.name == "nt":  # winget installs here but doesn't refresh PATH for shells that are already open
+        root = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+        for exe in root.glob("Gyan.FFmpeg*/**/bin/ffmpeg.exe"):
+            return str(exe)
+    return "ffmpeg"
+
+
+def add_cuda_dlls():
+    """pip's nvidia-cublas / nvidia-cudnn wheels put their DLLs where Windows won't look; point there."""
+    if os.name != "nt":
+        return
+    import site
+    for sp in site.getsitepackages() + [site.getusersitepackages()]:
+        for b in Path(sp).glob("nvidia/*/bin"):
+            os.add_dll_directory(str(b))
+            os.environ["PATH"] = str(b) + os.pathsep + os.environ["PATH"]
+
+
+def gpu_works(model_id):
+    """Run Whisper once on the GPU in a child process: a missing cuDNN can kill the process instead of raising."""
+    r = subprocess.run([sys.executable, __file__, "_gputest", model_id], capture_output=True, text=True)
+    return r.returncode == 0 and "GPU_OK" in r.stdout
+
+
+def _gputest(model_id):
+    add_cuda_dlls()
+    import ctranslate2, numpy as np
+    from faster_whisper import WhisperModel
+    if ctranslate2.get_cuda_device_count() == 0:
+        sys.exit(1)
+    m = WhisperModel(model_id, device="cuda", compute_type="float16")
+    list(m.transcribe(np.zeros(16000, dtype=np.float32), language="en")[0])  # cuBLAS/cuDNN load on first run
+    print("GPU_OK")
+
+
+def load_whisper(model_id):
+    from faster_whisper import WhisperModel
+    if gpu_works(model_id):
+        add_cuda_dlls()
+        return WhisperModel(model_id, device="cuda", compute_type="float16"), "GPU"
+    print("No working CUDA GPU (run scripts/setup.py to fix it): using the CPU, slower but fine.", flush=True)
+    return WhisperModel(model_id, device="cpu", compute_type="int8"), "CPU"
+
+
 def paths(video, lang):
     v = Path(video).resolve()
     work = v.parent / "_subs" / v.stem
@@ -40,16 +88,17 @@ def run(cmd):
 
 # ---------------------------------------------------------------- transcribe
 def transcribe(a):
-    from faster_whisper import WhisperModel
-    import ctranslate2
     v, work, seg_path, _ = paths(a.video, a.lang)
     wav = work / "audio.wav"
-    run(["ffmpeg", "-v", "error", "-y", "-i", str(v), "-vn", "-ac", "1", "-ar", "16000", str(wav)])
-    gpu = ctranslate2.get_cuda_device_count() > 0
+    run([ffmpeg_bin(), "-v", "error", "-y", "-i", str(v), "-vn", "-ac", "1", "-ar", "16000", str(wav)])
     model_id = a.whisper_model or WHISPER_MODELS.get(a.lang, "large-v3")
-    print(f"Whisper {model_id} on {'GPU' if gpu else 'CPU'}...", flush=True)
-    m = WhisperModel(model_id, device="cuda" if gpu else "cpu", compute_type="float16" if gpu else "int8")
-    segs, _ = m.transcribe(str(wav), language=a.lang, word_timestamps=True, vad_filter=True, beam_size=5)
+    m, device = load_whisper(model_id)
+    print(f"Whisper {model_id} on {device}...", flush=True)
+    # Hand Whisper the samples directly: faster-whisper's own decoder (PyAV) breaks between versions (av 19 vs 1.2.1)
+    import wave, numpy as np
+    with wave.open(str(wav), "rb") as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    segs, _ = m.transcribe(audio, language=a.lang, word_timestamps=True, vad_filter=True, beam_size=5)
     out = []
     for i, s in enumerate(segs):
         out.append({"id": i, "start": round(s.start, 3), "end": round(s.end, 3), "text": s.text.strip(),
@@ -83,7 +132,7 @@ def make_proxy(v, work):
     """Small upload copy: Gemini samples ~1 fps anyway, so 540p/2fps keeps upload fast without losing on-screen text."""
     proxy = work / "proxy.mp4"
     if not proxy.exists():
-        run(["ffmpeg", "-v", "error", "-y", "-i", str(v), "-vf", "scale=-2:720,fps=2", "-c:v", "libx264",
+        run([ffmpeg_bin(), "-v", "error", "-y", "-i", str(v), "-vf", "scale=-2:720,fps=2", "-c:v", "libx264",
              "-crf", "30", "-preset", "veryfast", "-c:a", "aac", "-ac", "1", "-b:a", "64k", str(proxy)])
     return proxy
 
@@ -258,7 +307,7 @@ AUDIO_CHAIN = ("highpass=f=80,afftdn=nr=8:nf=-50:tn=1,equalizer=f=3000:t=q:w=1.2
 
 
 def loudnorm_filter(v):
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(v), "-vn", "-af",
+    r = subprocess.run([ffmpeg_bin(), "-hide_banner", "-i", str(v), "-vn", "-af",
                         AUDIO_CHAIN + ",loudnorm=I=-16:TP=-1.5:LRA=7:print_format=json", "-f", "null", "-"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     m = json.loads(r.stderr[r.stderr.rfind("{"):r.stderr.rfind("}") + 1])
@@ -274,22 +323,47 @@ def burn(a):
     # ffmpeg's ass filter chokes on drive letters/quotes in paths, so render from a plain temp copy
     tmp = Path(tempfile.gettempdir()) / "ultimate_subs.ass"
     shutil.copy(ass, tmp)
-    nvenc = "h264_nvenc" in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    nvenc = "h264_nvenc" in subprocess.run([ffmpeg_bin(), "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
     venc = ["-c:v", "h264_nvenc", "-preset", "p6", "-cq", "19", "-b:v", "0"] if nvenc else ["-c:v", "libx264", "-crf", "18", "-preset", "medium"]
     aenc = ["-af", loudnorm_filter(v), "-c:a", "aac", "-b:a", "256k"] if a.enhance_audio else ["-c:a", "copy"]
     cwd = os.getcwd(); os.chdir(tmp.parent)
     try:
-        run(["ffmpeg", "-v", "error", "-stats", "-y", "-i", str(v), "-vf", f"ass={tmp.name}", *venc, *aenc,
+        run([ffmpeg_bin(), "-v", "error", "-stats", "-y", "-i", str(v), "-vf", f"ass={tmp.name}", *venc, *aenc,
              "-movflags", "+faststart", str(out)])
     finally:
         os.chdir(cwd)
     print(f"-> {out}")
 
 
+def selftest(a):
+    """Full chain on the bundled 15 s sample: proves ffmpeg, Whisper, Gemini, libass and the encoder all work here."""
+    sample = Path(__file__).resolve().parent.parent / "assets" / "sample.mp4"
+    work = Path.home() / ".ultimate-subs-maker" / "selftest"
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    shutil.copy(sample, work / "sample.mp4")
+    a.video, a.lang, a.enhance_audio = str(work / "sample.mp4"), "he", True
+    a.glossary = a.glossary or "ChatGPT, MCP"
+    transcribe(a)
+    has_key = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+    if has_key:
+        proofread(a)
+    build(a)
+    burn(a)
+    srt = (work / "sample.he.srt").read_text(encoding="utf-8-sig")
+    out = work / "sample - Hebrew Subs.mp4"
+    ok = srt.count("-->") >= 2 and out.exists() and out.stat().st_size > 100_000
+    print("\n" + srt.replace(RLE, "").replace(PDF, "")[:600])
+    print(f"SELFTEST {'PASS' if ok else 'FAIL'}: Whisper + {'Gemini' if has_key else 'NO Gemini (key missing)'} + burn"
+          f" -> {out}")
+    sys.exit(0 if ok and has_key else 1)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("stage", choices=["transcribe", "proofread", "build", "burn", "all"])
-    p.add_argument("video")
+    p.add_argument("stage", choices=["transcribe", "proofread", "build", "burn", "all", "selftest", "_gputest"])
+    p.add_argument("video", nargs="?", default="")
     p.add_argument("--lang", default="he")
     p.add_argument("--model", default="gemini-3.8-flash", help="Gemini model for proofreading")
     p.add_argument("--whisper-model", default=None)
@@ -297,7 +371,11 @@ def main():
     p.add_argument("--batch", type=int, default=60, help="segments per Gemini request")
     p.add_argument("--enhance-audio", action="store_true", help="burn: clean up + normalise audio to -16 LUFS")
     a = p.parse_args()
+    if a.stage == "_gputest":
+        return _gputest(a.video)
     load_env()
+    if a.stage == "selftest":
+        return selftest(a)
     if a.stage in ("transcribe", "all"):
         transcribe(a)
     if a.stage in ("proofread", "all"):

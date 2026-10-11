@@ -3,4 +3,5 @@ __pycache__/
 .env
 _subs/
 *.mp4
+!assets/sample.mp4
 *.wav

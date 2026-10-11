@@ -17,6 +17,7 @@ huggingface-cli download ivrit-ai/whisper-large-v3-ct2
 
 To use a different Whisper model, pass `--whisper-model <hf-repo-or-local-folder>` to `transcribe` / `all`.
 
-Hardware: an NVIDIA GPU with CUDA 12 runs a 13-minute video in about 2 minutes (float16). Without one, Whisper runs on
-the CPU in int8: it works, about 5-10x slower. On Windows, if the GPU is detected but loading fails, install the CUDA
-libraries with `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12`.
+Hardware: an NVIDIA GPU runs a 13-minute video in about 2 minutes (float16). No CUDA toolkit is needed: ctranslate2
+ships cuDNN, and when cuBLAS is missing setup.py installs `nvidia-cublas-cu12` / `nvidia-cudnn-cu12` and subs.py points
+Windows at their DLLs. Before every run subs.py tests the GPU in a child process; if it fails, Whisper falls back to the
+CPU in int8 (about the length of the video, measured on a 15 s clip).
