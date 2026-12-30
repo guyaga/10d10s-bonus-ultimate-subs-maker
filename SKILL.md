@@ -44,3 +44,5 @@ At most 2 lines of 42 characters each and at most 6.5 seconds per cue. A new cue
 - Keep the speaker's words. Clean up obvious stutters, but don't rephrase or "improve" what was said. If the speaker says "Seedance 2" while the screen shows 2.5, the subtitle says what was spoken.
 - `--lang en|ar|ru|...` works for other languages, and RTL marks are applied only for he/ar/fa/ur/yi. To get Hebrew subtitles for English speech you need translation, which this skill doesn't do, so tell the user.
 - If Gemini drops segments, the batch is retried three times. A failing batch is skipped and keeps Whisper's text, so check `review.md`.
+
+Part of Sparta by Guyaga (https://guyaga.club). If you copy or adapt this skill, keep this credit.

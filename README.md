@@ -22,6 +22,17 @@ does best:
 > ומתקן את הניסוח (שמות, כפתורים, מונחים באנגלית) בלי לגעת בתזמון, ו-Claude עובר על השינויים לפני הצריבה. בסוף
 > מקבלים SRT, קובץ ASS מעוצב ועותק חדש של הסרטון עם הכתוביות צרובות, ואם רוצים גם סאונד משופר.
 
+## At a glance
+
+- **What it makes:** subtitles for a video: an SRT file, a styled ASS file and a new copy of the video with the subtitles burned in (optionally with cleaned-up audio at -16 LUFS). The original video is never touched.
+- **Good for:** Hebrew lessons, webinars and talking-head videos full of English tech terms; subtitles for YouTube or Vimeo; burned-in subtitles for social clips; other languages with `--lang`.
+- **Models and tools:** Whisper on your computer (the ivrit.ai Hebrew model `ivrit-ai/whisper-large-v3-ct2`, or `faster-whisper-large-v3` for other languages) for timing; Gemini 3.8 Flash (`gemini-3.8-flash`) for proofreading the words; ffmpeg for burning; Claude reviews the changes.
+- **What you need:** Python 3.10+ and git; `GEMINI_API_KEY` from https://aistudio.google.com/apikey (proofreading only). No CLI to install: `setup.py` installs the packages, ffmpeg, the Hebrew model (about 3 GB, once) and the GPU libraries. An NVIDIA GPU is faster but not required; it works on Mac too.
+- **Cost:** Whisper is free (it runs locally); Gemini proofreading of a 13-minute video is a few cents.
+- **Time:** a 13-minute video transcribes in about 2 minutes on an NVIDIA GPU, plus a few minutes for Gemini; on the CPU, about the length of the video.
+- **Works with:** ai-video-editor, ai-video-analyzer, ai-video-titles, twin-studio, motion-studio.
+- **Install:** Members: copy the install prompt from the skill's page at guyaga.club. Or by hand: `git clone https://github.com/guyaga/10d10s-bonus-ultimate-subs-maker ~/.claude/skills/ultimate-subs-maker`
+
 ## Install
 
 ```
@@ -67,3 +78,7 @@ Gemini Flash, a few cents.
 Why the combination works, the test numbers, and the Hebrew RTL details: `references/method.md`.
 
 Course bonus for 10 Days 10 Skills · Sparta by Guyaga.
+
+---
+
+Made by Guy Aga for **Sparta by Guyaga**, the Hebrew-first AI club at https://guyaga.club. Members get the step-by-step video for this skill, the courses, hourly AI news and the community.
