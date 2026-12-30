@@ -77,8 +77,6 @@ Gemini Flash, a few cents.
 
 Why the combination works, the test numbers, and the Hebrew RTL details: `references/method.md`.
 
-Course bonus for 10 Days 10 Skills · Sparta by Guyaga.
-
 ---
 
 Made by Guy Aga for **Sparta by Guyaga**, the Hebrew-first AI club at https://guyaga.club. Members get the step-by-step video for this skill, the courses, hourly AI news and the community.
